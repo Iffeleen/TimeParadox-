@@ -54,15 +54,10 @@ kp_row:
     mov si, offset kp_exit
     call DRAW_BUTTON
     call SHOW_MOUSE
-kp_show:                  ; show the digits clicked so far
-    call HIDE_MOUSE
-    push di
+kp_show:                  ; an empty display
     mov si, offset kp_box
-    mov di, offset kp_text
     mov bl, CLR_HOVER
-    call DRAW_LABEL
-    pop di
-    call SHOW_MOUSE
+    call DRAW_BOX
 kp_wait:
     call MOUSE_CLICK      ; Ifreet: CL = column, CH = row, carry = time out
     jc kp_timeout
@@ -88,7 +83,16 @@ kp_digit:
     mov kp_text[bx], al
     mov kp_text[bx+1], 0  ; the text must end in 0
     inc kp_len
-    jmp kp_show
+    push di               ; put only this digit on the display, straight
+    push es               ; into video memory: fast, so no click is missed
+    mov dh, 10
+    mov dl, 38
+    add dl, bl            ; BL = how many digits were there before
+    call CELL_ADDR
+    mov es:[di], al
+    pop es
+    pop di
+    jmp kp_wait
 
 kp_clear:
     mov kp_len, 0
@@ -116,7 +120,9 @@ kp_timeout:
 
 kp_done:
     cmp kp_len, 0
-    je kp_wait            ; nothing typed yet
+    jne kp_number
+    jmp kp_wait           ; nothing typed yet
+kp_number:
     mov ax, 0             ; build the number: number = number * 10 + digit
     mov si, offset kp_text
     mov bx, 10

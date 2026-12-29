@@ -64,13 +64,13 @@ r3_tile:
     je r3_again
     call HIDE_MOUSE
     call R3_SHOW_TILE     ; only this tile and the chain have changed
-    call R3_SHOW_CHAIN
+    call R3_ADD_WORD
     call SHOW_MOUSE
     cmp r3_count, 4
     je r3_right
-    mov si, offset r3_good
-    mov bl, CLR_GOOD
-    call SHOW_MSG
+    mov si, offset box_msg ; wipe an old message
+    mov bl, CLR_BACK
+    call DRAW_BOX
     jmp r3_loop
 r3_bad:
     mov ax, -10
@@ -250,49 +250,76 @@ r3_paint:
     ret
 R3_SHOW_TILE ENDP
 
-; R3_SHOW_CHAIN: draw the words found so far, and blanks for the rest.
+; R3_SHOW_CHAIN: draw an empty chain: the first word and four blanks.
 R3_SHOW_CHAIN PROC
+    push bx
+    push si
+    mov si, offset r3_inside
+    mov bl, CLR_BACK
+    call DRAW_BOX         ; wipe the old chain
+    mov r3_col, 16
+    mov si, r3_chain[0]
+    call R3_PUT_WORD
+    pop si
+    pop bx
+    ret
+R3_SHOW_CHAIN ENDP
+
+; R3_ADD_WORD: draw only the newest word of the chain. Faster than
+; drawing the whole chain again.
+R3_ADD_WORD PROC
+    push bx
+    push dx
+    push si
+    mov dh, 7
+    mov dl, r3_col
+    mov si, offset r3_arrow
+    mov bl, CLR_INFO
+    call PRINT_AT
+    add r3_col, 3
+    mov bl, r3_count
+    mov bh, 0
+    shl bx, 1
+    mov si, r3_chain[bx]
+    call R3_PUT_WORD
+    pop si
+    pop dx
+    pop bx
+    ret
+R3_ADD_WORD ENDP
+
+; R3_PUT_WORD: print a word at column r3_col, then the blanks that are left.
+; in: SI = word
+R3_PUT_WORD PROC
     push ax
     push bx
     push cx
     push dx
     push si
-    mov si, offset r3_inside
-    mov bl, CLR_BACK
-    call DRAW_BOX         ; wipe the old chain
     mov dh, 7
-    mov dl, 16
-    mov cx, 0             ; CX = position in the chain, 0 to 4
-r3_word:
-    mov bx, cx
-    shl bx, 1
-    mov si, r3_chain[bx]
+    mov dl, r3_col
     mov bl, CLR_TITLE
-    call PRINT_AT
     call STR_LEN
-    add dl, al            ; move past the word
-    inc cx
-    cmp cl, r3_count
-    ja r3_rest            ; that was the last word found
-    mov si, offset r3_arrow
-    mov bl, CLR_INFO
-    call PRINT_AT
-    add dl, 3
-    jmp r3_word
-r3_rest:                  ; one text holds all the blanks; skip 7 letters
-    mov si, offset r3_blanks ; of it (' > ____') for each word found
-    mov al, 7
-    mul r3_count
+    mov cx, ax
+    call PRINT_LEN
+    add dl, cl            ; move past the word
+    mov r3_col, dl
+    mov al, 7             ; one text holds all the blanks. Each ' > ____'
+    mul r3_count          ; is 7 letters, so skip 7 for each word found
+    mov cx, 30            ; 28 letters and 2 spaces that wipe old blanks
+    sub cx, ax
+    mov si, offset r3_blanks
     add si, ax
     mov bl, CLR_BACK
-    call PRINT_AT
+    call PRINT_LEN
     pop si
     pop dx
     pop cx
     pop bx
     pop ax
     ret
-R3_SHOW_CHAIN ENDP
+R3_PUT_WORD ENDP
+r3_col DB 16              ; column where the chain ends
 
 r3_1  DB 'THE WORD CHAIN', 0
 r3_2  DB 'Words from different timelines are scattered here. Click them in order.', 0
@@ -306,9 +333,8 @@ r3_page DW offset r3_1
 r3_panel  DB 12, 6, 67, 8
 r3_inside DB 14, 7, 65, 7
 r3_arrow  DB ' > ', 0
-r3_blanks DB ' > ____ > ____ > ____ > ____', 0
+r3_blanks DB ' > ____ > ____ > ____ > ____  '
 
-r3_good     DB 'Good link! Find the next word.', 0
 r3_wrong    DB 'That word does not connect. -10 points. Try again.', 0
 r3_used_msg DB 'That word is already in the chain.', 0
 r3_cleared  DB 'The chain is empty again.', 0
