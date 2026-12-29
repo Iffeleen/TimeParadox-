@@ -307,8 +307,13 @@ find_next:
     mov si, [di]
     cmp si, 0
     je find_none
+    cmp ch, [si+3]        ; most buttons are on another row, so check
+    ja find_skip          ; the rows here first: it is faster
+    cmp ch, [si+1]
+    jb find_skip
     call IN_BOX           ; Ifreet: carry = 1 if inside
     jc find_end
+find_skip:
     inc al
     add di, 2
     jmp find_next
@@ -365,21 +370,27 @@ wait_old:                 ; ignore a click left over from the last screen
 wait_loop:
     call MOUSE_READ       ; Ifreet: CL = column, CH = row, BL = 1 if pressed
     call FIND_BUTTON
+    cmp bl, 1
+    jne wait_colour
+    cmp al, 0FFh
+    jne wait_up           ; clicked on a button: answer at once
+wait_colour:
     cmp al, hot_button
-    je wait_same
-    push ax
+    je wait_loop          ; still on the same button
+    ; Paint only ONE button, then look at the mouse again. Painting is
+    ; slow, and a click made during it would be missed.
+    cmp hot_button, 0FFh
+    je wait_light
     mov al, hot_button    ; the old button goes back to normal
+    mov hot_button, 0FFh
     mov ah, CLR_BTN
     call PAINT_BUTTON
-    pop ax
+    jmp wait_loop
+wait_light:
     mov hot_button, al
     mov ah, CLR_HOVER     ; the new one lights up
     call PAINT_BUTTON
-wait_same:
-    cmp bl, 1
-    jne wait_loop
-    cmp al, 0FFh
-    je wait_loop          ; clicked on empty space
+    jmp wait_loop
 wait_up:
     call MOUSE_READ       ; one press = one click: wait for the release
     cmp bl, 1
@@ -604,18 +615,30 @@ TOP_BAR PROC
     ret
 TOP_BAR ENDP
 
-; SHOW_TIME: write only the time in the bar. Ifreet's timer should call
-; this each second, between HIDE_MOUSE and SHOW_MOUSE.
+; SHOW_TIME: write only the time in the bar, as three digits. Ifreet's
+; timer calls this each second. It must be fast, because a click made
+; while we draw is missed, so it writes straight into video memory.
+; Row 0, columns 55, 56, 57 = addresses 110, 112, 114 (column * 2).
 SHOW_TIME PROC
     push ax
     push bx
-    push dx
+    push es
+    mov ax, 0B800h
+    mov es, ax
     mov ax, timeleft
-    mov bl, CLR_BAR
-    mov dh, 0
-    mov dl, 55
-    call PRINT_NUM
-    pop dx
+    mov bl, 100
+    div bl                ; AL = first digit, AH = the rest
+    add al, '0'           ; 2 becomes '2'
+    mov es:[110], al
+    mov al, ah
+    mov ah, 0
+    mov bl, 10
+    div bl                ; AL = second digit, AH = third digit
+    add al, '0'
+    add ah, '0'
+    mov es:[112], al
+    mov es:[114], ah
+    pop es
     pop bx
     pop ax
     ret
